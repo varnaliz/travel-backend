@@ -1,0 +1,9 @@
+line-length = 100
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC"]
+
+[lint.per-file-ignores]
+# Blocking set-up steps and simple polling are fine in the tests and the fakes.
+"tests/*" = ["ASYNC"]
+"fakes/*" = ["ASYNC110"]

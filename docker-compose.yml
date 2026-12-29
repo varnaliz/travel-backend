@@ -1,0 +1,113 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: travel
+      POSTGRES_PASSWORD: travel # local development only
+      POSTGRES_DB: travel
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "travel", "-d", "travel"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  # Creates the tables and loads the seed data, then exits. Does nothing if already done.
+  setup:
+    build:
+      context: .
+      target: app
+    command: sh -c "alembic upgrade head && python -m app.seed"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://travel:travel@db:5432/travel
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      target: app
+    environment:
+      # "db" is the service name above. Compose makes it work as a hostname.
+      DATABASE_URL: postgresql+asyncpg://travel:travel@db:5432/travel
+      JWT_SECRET: local-development-secret-change-me-in-production
+      PROVIDERS_URL: http://fakes:9000
+      TEST_MODE: "${TEST_MODE:-true}" # turns on the /test endpoints; never use in production
+    ports:
+      - "8000:8000"
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+      fakes:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/health", timeout=4)
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # Writes trip plans, and settles bookings whose payment result was not known in time.
+  worker:
+    build:
+      context: .
+      target: app
+    command: python -m app.worker
+    init: true # passes the stop signal on, so that stopping is immediate
+    environment:
+      DATABASE_URL: postgresql+asyncpg://travel:travel@db:5432/travel
+      PROVIDERS_URL: http://fakes:9000
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # Stands in for the outside payment and AI companies.
+  fakes:
+    build:
+      context: .
+      target: app
+    command: uvicorn fakes.main:app --host 0.0.0.0 --port 9000 --timeout-graceful-shutdown 2
+    environment:
+      DATABASE_URL: postgresql+asyncpg://travel:travel@db:5432/travel
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://127.0.0.1:9000/health", timeout=4)
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # Runs only when asked: docker compose run --build --rm tests
+  tests:
+    profiles: [tests]
+    build:
+      context: .
+      target: tests
+    environment:
+      # A separate database, so tests never touch the app's data.
+      DATABASE_URL: postgresql+asyncpg://travel:travel@db:5432/travel_test
+      JWT_SECRET: secret-used-only-by-the-automated-tests
+      PROVIDERS_URL: http://127.0.0.1:9000 # the tests start their own copy of the fakes
+      TEST_MODE: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:

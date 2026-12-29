@@ -1,0 +1,91 @@
+# Travel backend
+
+Python, FastAPI and PostgreSQL. See [docs/design.md](docs/design.md) for the design.
+
+## What is where
+
+| Path | Contents |
+|---|---|
+| `app/` | The API, and the background worker (`worker.py`) |
+| `app/booking_service.py` | Booking rules: reserve seats, charge, settle |
+| `app/trip_planner.py` | Trip plan rules: call the AI, check the reply, retry |
+| `fakes/` | The fake payment and AI providers, run as a separate service |
+| `migrations/` | Database tables |
+| `tests/` | Automated tests, plus the load and metric checks |
+
+## Start
+
+You need Docker with Docker Compose. Ports 8000 and 5432 must be free.
+
+```
+docker compose up --build -d --wait
+```
+
+This creates the tables, loads the seed data and starts the API at http://localhost:8000.
+Interactive API docs are at http://localhost:8000/docs.
+
+The seed data loads on first start. To delete everything and seed again, run
+`docker compose down -v`, then the start command.
+
+## Log in
+
+Customers are `user1@example.com` to `user20@example.com`, all with the password `password123`.
+Send `POST /auth/login`, then pass the token as `Authorization: Bearer <accessToken>`.
+
+## Departures with exactly 10 seats
+
+Departure ids **1, 2, 3, 4, 5 and 6**, all at AED 100 per person.
+Ids 1 to 3 belong to package 1 and ids 4 to 6 to package 2.
+
+## Test
+
+```
+docker compose run --build --rm tests
+```
+
+The tests use a separate database, `travel_test`, and never touch the app's data.
+
+With the app running, check the speed of Home, search and package detail under load
+(about one minute):
+
+```
+docker compose run --build --rm --no-deps tests python tests/load.py
+```
+
+To check metrics M5 to M12 against the running containers:
+
+```
+docker compose run --build --rm --no-deps tests python tests/acceptance.py
+```
+
+This takes about a minute and a half. It makes real bookings on departures 1 to 5, and leaves
+FLASH50 expired and the AI set to `slow`. Run it on a freshly seeded system, and seed again
+afterwards.
+
+## Test mode
+
+`TEST_MODE` is `true` by default in `docker-compose.yml`, because the reviewers' checks need it.
+To turn the `/test` endpoints off, set the environment variable `TEST_MODE=false` before starting.
+
+| Setting | Values |
+|---|---|
+| `payment` | `ok`, `slow`, `decline`, `charge_then_timeout` |
+| `ai` | `ok`, `slow`, `error`, `malformed` |
+| `flash50EndsAt` | A UTC time, such as `2027-01-31T12:00:00Z` |
+
+Send any of these to `POST /test/settings`. They stay in place until changed, even after a restart.
+`GET /test/calls` lists every successful charge and every AI call.
+
+## What I would do next with more time
+
+1. **Refunds.** If a charge arrives after a booking has already failed, the customer should get the
+   money back automatically. This is the main gap in the booking flow.
+2. **Payment webhooks,** so the provider tells us the result and we do not have to ask.
+3. **Safer logins:** shorter-lived tokens with refresh tokens that can be cancelled, and rate
+   limiting on login and trip plans.
+4. **Production secrets.** The passwords and token secret in `docker-compose.yml` are for local use
+   only, and should come from a secret store.
+5. **Structured logs and metrics** for bookings and AI calls, with an alert when bookings stay
+   pending for too long.
+6. **Cancelling a booking,** once the rules for refunds and returned seats are agreed.
+7. **Arabic content and search,** and filters by category, price and duration.
