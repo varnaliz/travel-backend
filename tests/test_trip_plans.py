@@ -162,6 +162,7 @@ async def test_plan_list_pages_newest_first(client, user1):
         await client.get(f"/trip-plans?limit=2&cursor={first['nextCursor']}", headers=user1)
     ).json()
     assert [plan["id"] for plan in first["items"] + second["items"]] == created[::-1]
+    assert [(page["count"], page["totalCount"]) for page in (first, second)] == [(2, 3), (1, 3)]
 
 
 @pytest.mark.parametrize(

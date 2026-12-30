@@ -1,6 +1,6 @@
 """Building blocks shared by the request and reply models."""
 
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from typing import Annotated
 
 from fastapi import Path
@@ -18,6 +18,13 @@ class ApiModel(BaseModel):
     """Python code uses snake_case; the JSON uses camelCase."""
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+
+class ListReply(ApiModel):
+    """The two counts that every list reply has."""
+
+    count: int  # records in this reply
+    total_count: int  # all matching records, on every page together
 
 
 class Provider(ApiModel):
@@ -42,6 +49,10 @@ class PackageCard(ApiModel):
     price_per_person: float
     currency: str = "AED"
     provider: Provider
+
+
+def uae_today() -> date:
+    return datetime.now(timezone(timedelta(hours=4))).date()
 
 
 def fils_to_aed(fils: int) -> float:

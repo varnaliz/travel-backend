@@ -45,15 +45,17 @@ async def test_search_matches_part_of_city_or_country_in_any_case(client, user1)
 
 
 async def test_paging_returns_every_package_once(client, user1):
-    params, ids = {"destination": "Greece", "limit": 5}, []
+    params, ids, counts = {"destination": "Greece", "limit": 5}, [], []
     while True:
         page = (await client.get("/packages", params=params, headers=user1)).json()
         ids += [item["id"] for item in page["items"]]
+        counts.append((page["count"], page["totalCount"]))
         if page["nextCursor"] is None:
             break
         params["cursor"] = page["nextCursor"]
     assert len(ids) == 13
     assert len(set(ids)) == 13
+    assert counts == [(5, 13), (5, 13), (3, 13)]
 
 
 async def test_package_detail_matches_the_screen(client, user1):

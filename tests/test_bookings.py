@@ -198,6 +198,7 @@ async def test_booking_list_pages_newest_first(client, login, new_departure):
     ).json()
     assert [b["id"] for b in first["items"] + second["items"]] == created[::-1]
     assert second["nextCursor"] is None
+    assert [(page["count"], page["totalCount"]) for page in (first, second)] == [(2, 3), (1, 3)]
 
 
 # --- Bookings left pending, settled by the worker ---

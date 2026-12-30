@@ -4,7 +4,9 @@ import asyncio
 async def favourite_ids(client, headers):
     response = await client.get("/favourites", headers=headers)
     assert response.status_code == 200
-    return [item["id"] for item in response.json()["items"]]
+    reply = response.json()
+    assert reply["count"] == reply["totalCount"] == len(reply["items"])
+    return [item["id"] for item in reply["items"]]
 
 
 async def test_add_and_remove_can_be_repeated(client, user1):

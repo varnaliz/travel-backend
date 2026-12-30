@@ -15,8 +15,15 @@ import httpx
 BASE_URL = "http://api:8000"
 RATE = 100
 CONNECTIONS = 50
+# Our own extra check: many filters and a sort, over all 5,000 packages.
+FILTERED = "/packages?category=family&maxPrice=9000&minDays=4&travellers=2&sort=priceLow"
 # (path, slowest p95 allowed in milliseconds)
-TARGETS = [("/home", 300), ("/packages?destination=London", 300), ("/packages/{id}", 200)]
+TARGETS = [
+    ("/home", 300),
+    ("/packages?destination=London", 300),
+    (FILTERED, 300),
+    ("/packages/{id}", 200),
+]
 
 
 async def run(client, path, seconds):
@@ -57,7 +64,7 @@ async def main():
             ok = p95 <= allowed and errors == 0
             passed = passed and ok
             print(
-                f"{'PASS' if ok else 'FAIL'}  {path:30} p95 {p95:6.1f} ms (max {allowed})  "
+                f"{'PASS' if ok else 'FAIL'}  {path[:30]:30} p95 {p95:6.1f} ms (max {allowed})  "
                 f"slowest {times[-1]:6.1f} ms  errors {errors}/{len(times)}",
                 flush=True,
             )

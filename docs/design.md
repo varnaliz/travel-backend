@@ -45,7 +45,7 @@ Conventions:
 
 ### Customers and bookings
 
-**`customers`**: `id`, `email` (unique, lower case), `name`, `password_hash` (Argon2id)
+**`customers`**: `id`, `email` (unique, lower case), `name`, `password_hash` (Argon2id), `is_admin`
 
 **`promo_codes`**: `code` (primary key), `percent_off`, `ends_at`
 
@@ -158,14 +158,16 @@ A plan is `ready` only if JSON can be extracted from the reply, all required fie
 
 ## 3. Endpoints
 
-All endpoints need `Authorization: Bearer <token>` except `/auth/login`, `/health` and `/test/*`. The token is a signed JWT that lasts 24 hours.
+All endpoints need `Authorization: Bearer <token>` except `/auth/register`, `/auth/login`, `/health` and `/test/*`. The token is a signed JWT that lasts 24 hours.
 
 | Method and path | Input | Success | Specific errors |
 |---|---|---|---|
+| `POST /auth/register` | `name`, `email`, `password` (8 or more characters) | 201 with the customer | 409 |
 | `POST /auth/login` | `email`, `password` | 200 with token | 401 |
 | `GET /home` | | 200 | |
-| `GET /packages` | `destination`, `limit` (default 20, max 50), `cursor` | 200 with `items`, `nextCursor` | |
+| `GET /packages` | All optional: `destination`, `category`, `minPrice`, `maxPrice`, `minDays`, `maxDays`, `minNights`, `maxNights`, `minRating`, `startFrom`, `startTo`, `travellers`, `sort`, `limit` (default 20, max 50), `cursor` | 200 with `items`, `nextCursor` | 422 |
 | `GET /packages/{id}` | | 200 with departures and seats left | 404 |
+| `POST /packages` (admins only) | `title`, `city`, `country`, `provider`, `categories`, `overview`, `pricePerPerson`, `days`, `nights`, `images`, `includes?`, `terms`, `departures` | 201 with the package | 403, 422 |
 | `GET /favourites` | | 200 | |
 | `PUT /favourites/{packageId}` | | 204, also if already saved | 404 |
 | `DELETE /favourites/{packageId}` | | 204, also if not saved | |
@@ -192,10 +194,11 @@ Every error has the same shape. Clients should rely on `code`, not on `message`.
 | 400 | `idempotency_key_missing` |
 | 401 | `unauthenticated`, `invalid_credentials` |
 | 402 | `payment_declined`, `payment_not_completed` |
+| 403 | `admin_only` |
 | 404 | `not_found` |
 | 405 | `method_not_allowed` |
-| 409 | `sold_out`, `booking_in_progress` |
-| 422 | `validation_error`, `promo_invalid`, `promo_expired`, `promo_already_used`, `departure_closed`, `idempotency_key_reused` |
+| 409 | `sold_out`, `booking_in_progress`, `email_already_registered` |
+| 422 | `validation_error`, `promo_invalid`, `promo_expired`, `promo_already_used`, `departure_closed`, `idempotency_key_reused`, `unknown_destination`, `unknown_provider`, `unknown_category` |
 | 500 | `internal_error` |
 | 503 | `database_unavailable`, `provider_unavailable` (test endpoints only) |
 
@@ -204,8 +207,10 @@ Every error has the same shape. Clients should rely on `code`, not on `message`.
 ### Keeping reads fast (M2 to M4, M11)
 
 - **`GET /home`**: shared sections are cached in each API process for 30 seconds. The customer's name and the FLASH50 end time are read fresh.
-- **`GET /packages?destination=`**: matches city or country in the small `destinations` table, then uses the package index. Paging continues from the last id, so later pages stay fast.
+- **`GET /packages?destination=`**: matches city or country in the small `destinations` table, then uses the package index. Other filters are added to the SQL only when they are sent. Paging continues from the last package and does not count skipped rows. With about 5,000 packages the extra filters need no index of their own; a much larger catalogue would.
 - **`GET /packages/{id}`**: indexed lookups, not cached, so seats left are current.
+
+Every list reply has `count` (records in this reply) and `totalCount` (all matching records on every page together). The total needs a second query, which is cheap at this size.
 
 Replies show prices in AED (`pricePerPerson: 100.0`, `currency: "AED"`). Whole fils are used only inside the system.
 
@@ -215,6 +220,9 @@ Replies show prices in AED (`pricePerPerson: 100.0`, `currency: "AED"`). Whole f
 - **The fakes got their own database schema**, so their settings and call records survive a restart (M13).
 - **The fake payment provider accepts repeated references.** Refusing them would have hidden a double charge in our own code.
 - **Late AI results are ignored** by checking `attempts` when saving. A lease alone does not stop a slow worker from overwriting a newer attempt.
+- **Registration was added** after the must-haves were finished. The unique email in `customers` prevents duplicate accounts, even if two requests arrive together.
+- **Creating packages was added** after the must-haves were finished. An admin panel is out of scope, so this is one endpoint and one `is_admin` column. The admin right is read from the database for each request and not stored in the token, so removing it works at once.
+- **Search filters and sorting were added** as a new requirement. They cover the stretch goal "filter by category, price and duration", plus rating, dates and group size.
 
 ## 5. Assumptions
 
@@ -237,6 +245,9 @@ Replies show prices in AED (`pricePerPerson: 100.0`, `currency: "AED"`). Whole f
 - If a discount does not divide evenly, it is rounded down to a whole fils.
 - Departures that start today or earlier, in UAE time, cannot be booked.
 - The package page lists only departures that can still be booked, including sold-out ones with 0 seats left.
+- A package must match every filter that is sent. `minRating` uses the provider's rating, because packages have none of their own.
+- `startFrom`, `startTo` and `travellers` must all be met by the same departure, which must still be open for booking.
+- An unknown category or destination gives an empty list, not an error.
 - `destination` search ignores case and matches part of a city or country name.
 - Payment lookup still works in `charge_then_timeout` mode. Only the charge reply is lost.
 - The fake payment provider does not reject a repeated reference. If our code ever charged twice, `GET /test/calls` would show both charges.
@@ -247,4 +258,5 @@ Replies show prices in AED (`pricePerPerson: 100.0`, `currency: "AED"`). Whole f
 - "Top" and "Trending" packages are chosen in the seed data, not calculated.
 - "London, GP" on the screens is a typo for GB. We store the country as United Kingdom.
 - The Coldplay title is cut off on the screen, so we call it "Coldplay Concert". Details that the screens do not show are filled with sample text.
-- There is no sign-up endpoint. The seeded customers are enough.
+- A new package must use an existing destination, provider and categories. It appears in search at once, but not in the Home sections, because those are chosen in the seed data.
+- The brief does not ask for sign-up, but we added `POST /auth/register`. It does not check that the customer owns the email address, because sending messages is out of scope.

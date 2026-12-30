@@ -12,7 +12,7 @@ from app.auth import CustomerId
 from app.booking_service import BookingRequest, create_booking
 from app.db import engine
 from app.errors import ApiError, not_found
-from app.schemas import MAX_INTEGER, ApiModel, SafeText, fils_to_aed
+from app.schemas import MAX_INTEGER, ApiModel, ListReply, SafeText, fils_to_aed
 
 router = APIRouter(tags=["bookings"])
 
@@ -53,7 +53,7 @@ class Booking(ApiModel):
     created_at: datetime
 
 
-class BookingPage(ApiModel):
+class BookingPage(ListReply):
     items: list[Booking]
     next_cursor: UUID | None
 
@@ -126,9 +126,18 @@ async def list_bookings(
     sql += " ORDER BY b.created_at DESC, b.id DESC LIMIT :limit"
     async with engine.connect() as connection:
         rows = (await connection.execute(text(sql), params)).all()
+        total_count = await connection.scalar(
+            text("SELECT count(*) FROM bookings WHERE customer_id = :customer_id"),
+            {"customer_id": customer_id},
+        )
     page = rows[:limit]
     next_cursor = page[-1].id if len(rows) > limit else None
-    return BookingPage(items=[to_booking(row) for row in page], next_cursor=next_cursor)
+    return BookingPage(
+        count=len(page),
+        total_count=total_count,
+        items=[to_booking(row) for row in page],
+        next_cursor=next_cursor,
+    )
 
 
 @router.get("/bookings/{booking_id}")

@@ -265,10 +265,25 @@ async def seed(connection):
     print(f"Loaded {len(packages)} packages and {len(departures)} departures.")
 
 
+async def create_admin(connection):
+    """Separate from the rest, so that a database seeded earlier gets its admin too."""
+    if await connection.scalar(text("SELECT count(*) FROM customers WHERE is_admin")):
+        return
+    await connection.execute(
+        text(
+            """INSERT INTO customers (email, name, password_hash, is_admin)
+               VALUES ('admin@example.com', 'Admin', :hash, true)
+               ON CONFLICT (email) DO NOTHING"""
+        ),
+        {"hash": PasswordHasher().hash("password123")},
+    )
+
+
 async def main():
     # One transaction: either all the seed data is loaded, or none of it.
     async with engine.begin() as connection:
         await seed(connection)
+        await create_admin(connection)
     # Give the query planner fresh row counts straight after the bulk load.
     async with engine.begin() as connection:
         await connection.execute(text("ANALYZE"))

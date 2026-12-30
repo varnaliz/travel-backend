@@ -7,12 +7,12 @@ from app.auth import CustomerId
 from app.db import engine
 from app.errors import not_found
 from app.packages import SELECT_CARDS, to_card
-from app.schemas import ApiModel, PackageCard, PackageId
+from app.schemas import ListReply, PackageCard, PackageId
 
 router = APIRouter(tags=["favourites"])
 
 
-class FavouriteList(ApiModel):
+class FavouriteList(ListReply):
     items: list[PackageCard]
 
 
@@ -30,7 +30,9 @@ async def list_favourites(customer_id: CustomerId) -> FavouriteList:
             ),
             {"customer_id": customer_id},
         )
-        return FavouriteList(items=[to_card(row) for row in result])
+        items = [to_card(row) for row in result]
+    # Favourites are not split into pages, so both counts are the same.
+    return FavouriteList(count=len(items), total_count=len(items), items=items)
 
 
 @router.put("/favourites/{package_id}", status_code=204)

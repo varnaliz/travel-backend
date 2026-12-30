@@ -1,6 +1,6 @@
 """Trip plan endpoints. They only save and read; the worker does the slow part."""
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime
 from typing import Annotated
 from uuid import UUID, uuid4
 
@@ -11,12 +11,10 @@ from sqlalchemy import text
 from app.auth import CustomerId
 from app.db import engine
 from app.errors import not_found
-from app.schemas import ApiModel, SafeText
+from app.schemas import ApiModel, ListReply, SafeText, uae_today
 from app.trip_planner import Plan
 
 router = APIRouter(tags=["trip plans"])
-
-UAE = timezone(timedelta(hours=4))
 
 
 class TripDetails(ApiModel):
@@ -34,7 +32,7 @@ class CreateTripPlan(TripDetails):
     @field_validator("start_date")
     @classmethod
     def must_not_be_in_the_past(cls, value: date) -> date:
-        if value < datetime.now(UAE).date():
+        if value < uae_today():
             raise ValueError("must not be in the past")
         return value
 
@@ -47,7 +45,7 @@ class TripPlan(TripDetails):
     created_at: datetime
 
 
-class TripPlanPage(ApiModel):
+class TripPlanPage(ListReply):
     items: list[TripPlan]
     next_cursor: UUID | None
 
@@ -102,9 +100,18 @@ async def list_trip_plans(
     sql += " ORDER BY created_at DESC, id DESC LIMIT :limit"
     async with engine.connect() as connection:
         rows = (await connection.execute(text(sql), params)).all()
+        total_count = await connection.scalar(
+            text("SELECT count(*) FROM trip_plans WHERE customer_id = :customer_id"),
+            {"customer_id": customer_id},
+        )
     page = rows[:limit]
     next_cursor = page[-1].id if len(rows) > limit else None
-    return TripPlanPage(items=[to_trip_plan(row) for row in page], next_cursor=next_cursor)
+    return TripPlanPage(
+        count=len(page),
+        total_count=total_count,
+        items=[to_trip_plan(row) for row in page],
+        next_cursor=next_cursor,
+    )
 
 
 @router.get("/trip-plans/{plan_id}")

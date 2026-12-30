@@ -1,4 +1,4 @@
-"""Login, and the check that protects every other endpoint."""
+"""Registration, login, and the check that protects every other endpoint."""
 
 import asyncio
 import os
@@ -10,7 +10,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import APIRouter, Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import Field
+from pydantic import Field, StringConstraints
 from sqlalchemy import text
 
 from app.db import engine
@@ -28,6 +28,30 @@ hasher = PasswordHasher()
 # Checked when the email is unknown, so that both cases take the same time
 # and a caller cannot find out which emails have an account.
 UNKNOWN_CUSTOMER_HASH = hasher.hash("no customer has this password")
+
+
+# Saved in lower case, because User@example.com and user@example.com are the same person.
+NewEmail = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        to_lower=True,
+        max_length=254,
+        pattern=r"^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$",
+    ),
+]
+
+
+class RegisterRequest(ApiModel):
+    name: Annotated[SafeText, Field(min_length=1, max_length=100)]
+    email: NewEmail
+    password: str = Field(min_length=8, max_length=200)
+
+
+class Customer(ApiModel):
+    id: int
+    name: str
+    email: str
 
 
 class LoginRequest(ApiModel):
@@ -52,6 +76,28 @@ def create_token(customer_id: int) -> str:
     expires_at = datetime.now(UTC) + TOKEN_LIFETIME
     claims = {"sub": str(customer_id), "exp": expires_at}
     return jwt.encode(claims, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+
+@router.post("/auth/register", status_code=201)
+async def register(body: RegisterRequest) -> Customer:
+    """Create a customer account. Then log in with POST /auth/login to get a token."""
+    password_hash = await asyncio.to_thread(hasher.hash, body.password)
+    async with engine.begin() as connection:
+        # The unique email decides, so two requests at once cannot both create the account.
+        customer_id = await connection.scalar(
+            text(
+                """
+                INSERT INTO customers (email, name, password_hash)
+                VALUES (:email, :name, :password_hash)
+                ON CONFLICT (email) DO NOTHING
+                RETURNING id
+                """
+            ),
+            {"email": body.email, "name": body.name, "password_hash": password_hash},
+        )
+        if customer_id is None:
+            raise ApiError(409, "email_already_registered", "This email already has an account.")
+    return Customer(id=customer_id, name=body.name, email=body.email)
 
 
 @router.post("/auth/login")
@@ -95,3 +141,19 @@ async def get_customer_id(
 
 # Endpoints declare `customer_id: CustomerId` to require a login.
 CustomerId = Annotated[int, Depends(get_customer_id)]
+
+
+async def get_admin_id(customer_id: CustomerId) -> int:
+    """Reply 403 unless the customer is an admin. Read from the database and not from the
+    token, so that removing someone's admin rights works at once."""
+    async with engine.connect() as connection:
+        is_admin = await connection.scalar(
+            text("SELECT is_admin FROM customers WHERE id = :id"), {"id": customer_id}
+        )
+    if not is_admin:
+        raise ApiError(403, "admin_only", "Only an admin can do this.")
+    return customer_id
+
+
+# Endpoints declare `admin_id: AdminId` to require an admin.
+AdminId = Annotated[int, Depends(get_admin_id)]

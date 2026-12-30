@@ -29,8 +29,24 @@ The seed data loads on first start. To delete everything and seed again, run
 
 ## Log in
 
-Customers are `user1@example.com` to `user20@example.com`, all with the password `password123`.
+The seeded customers are `user1@example.com` to `user20@example.com`, all with the password `password123`.
 Send `POST /auth/login`, then pass the token as `Authorization: Bearer <accessToken>`.
+
+To create another customer, send `name`, `email` and `password` to `POST /auth/register`, then log in.
+
+The admin is `admin@example.com`, also with the password `password123` (for local use only).
+Only an admin can create packages, with `POST /packages`.
+
+## Search and filter packages
+
+All filters are optional, and a package must match every one that is sent:
+
+```
+GET /packages?destination=italy&category=family&minPrice=1000&maxPrice=5000&minDays=4&maxDays=7&sort=priceLow
+```
+
+Also available: `minNights`, `maxNights`, `minRating`, `startFrom`, `startTo` and `travellers`.
+`sort` is `priceLow`, `priceHigh`, `rating`, `shortest` or `longest`.
 
 ## Departures with exactly 10 seats
 
@@ -88,4 +104,4 @@ Send any of these to `POST /test/settings`. They stay in place until changed, ev
 5. **Structured logs and metrics** for bookings and AI calls, with an alert when bookings stay
    pending for too long.
 6. **Cancelling a booking,** once the rules for refunds and returned seats are agreed.
-7. **Arabic content and search,** and filters by category, price and duration.
+7. **Arabic content and search.**
