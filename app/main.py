@@ -3,6 +3,7 @@ import os
 from fastapi import FastAPI
 
 from app import (
+    assistant,
     auth,
     bookings,
     favourites,
@@ -32,6 +33,7 @@ def create_app(test_mode_on: bool) -> FastAPI:
         favourites,
         bookings,
         trip_plans,
+        assistant,
         metrics,
         health,
     ):

@@ -100,6 +100,21 @@ Passwords, tokens and email addresses are never logged.
 `GET /metrics` gives an admin the totals for bookings and AI trip plans. Add `?hours=24` for the
 last 24 hours.
 
+## Travel assistant
+
+`POST /assistant` answers questions such as "Find me a family trip under AED 3000". It is an AI
+agent built with LangChain, and it searches our own packages. It needs an OpenAI key. Create a
+file called `.env` in this folder (Git ignores it), then run `docker compose up --build -d`:
+
+```
+OPENAI_API_KEY=your-key
+OPENAI_MODEL=gpt-6-luna
+```
+
+Without a key, only this endpoint is off: it replies 503. Each question makes one or more paid
+calls to OpenAI, and sends OpenAI the question and the packages found. The automated tests use a
+scripted AI, so they are free and need no key.
+
 ## Test mode
 
 `TEST_MODE` is `true` by default in `docker-compose.yml`, because the reviewers' checks need it.
@@ -123,6 +138,8 @@ Send any of these to `POST /test/settings`. They stay in place until changed, ev
    limiting on login and trip plans.
 4. **Production secrets.** The passwords and token secret in `docker-compose.yml` are for local use
    only, and should come from a secret store.
+5. **Assistant:** remember the conversation, limit questions per customer to control cost, and
+   prepare a booking that is made only after the customer approves it.
 5. **Live charts and alerts** with Prometheus and Grafana, such as an alert when bookings stay
    pending for too long, and a central place to keep and search logs.
 6. **Cancelling a booking,** once the rules for refunds and returned seats are agreed.

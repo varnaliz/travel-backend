@@ -47,6 +47,9 @@ services:
       JWT_SECRET: local-development-secret-change-me-in-production
       PROVIDERS_URL: http://fakes:9000
       TEST_MODE: "${TEST_MODE:-true}" # turns on the /test endpoints; never use in production
+      # For the travel assistant only. Set them in the .env file, which is not in Git.
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      OPENAI_MODEL: "${OPENAI_MODEL:-}"
     ports:
       - "8000:8000"
     depends_on:

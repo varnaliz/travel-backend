@@ -178,6 +178,7 @@ All endpoints need `Authorization: Bearer <token>` except `/auth/register`, `/au
 | `POST /trip-plans` | `destinations`, `startDate`, `days` (1 to 30), `accommodation?`, `notes?` | 202 with id | |
 | `GET /trip-plans` | `limit`, `cursor` | 200 | |
 | `GET /trip-plans/{id}` | | 200 with status and plan | 404 |
+| `POST /assistant` | `message` (up to 1,000 characters) | 200 with `answer` | 503 |
 | `GET /metrics` (admins only) | `hours?` | 200 with totals | 403 |
 | `GET /health` | | 200 | 503 |
 | `POST /test/settings` | any of `payment`, `ai`, `flash50EndsAt` | 200 | 404 unless `TEST_MODE=true` |
@@ -202,7 +203,7 @@ Every error has the same shape. Clients should rely on `code`, not on `message`.
 | 409 | `sold_out`, `booking_in_progress`, `email_already_registered` |
 | 422 | `validation_error`, `promo_invalid`, `promo_expired`, `promo_already_used`, `departure_closed`, `idempotency_key_reused`, `unknown_destination`, `unknown_provider`, `unknown_category` |
 | 500 | `internal_error` |
-| 503 | `database_unavailable`, `provider_unavailable` (test endpoints only) |
+| 503 | `database_unavailable`, `provider_unavailable` (test endpoints only), `assistant_unavailable` |
 
 **Ownership (M12):** queries for bookings, favourites and trip plans always filter by the customer id from the token. Another customer's record returns 404, not 403, so the reply does not reveal that it exists.
 
@@ -215,6 +216,18 @@ Every error has the same shape. Clients should rely on `code`, not on `message`.
 Every list reply has `count` (records in this reply) and `totalCount` (all matching records on every page together). The total needs a second query, which is cheap at this size.
 
 Replies show prices in AED (`pricePerPerson: 100.0`, `currency: "AED"`). Whole fils are used only inside the system.
+
+### Travel assistant
+
+`POST /assistant` is an AI agent built with LangChain's `create_agent`. The AI gets the question and two tools, `find_packages` and `get_package_details`. It asks for a tool, our code runs it, and the result goes back to the AI until it can answer.
+
+- **The tools reuse the existing search and detail code**, so the filters and rules are the same as in the API.
+- **The AI has little power.** The tools only read packages. It cannot book, pay or read customer data, so a trick question cannot make it do so. The customer id comes from the token, and the AI never sees it.
+- **Limits:** 1,000 characters for a question, 20 seconds for an AI call, 45 seconds and 12 steps for an answer. No database connection is held while waiting for the AI.
+- **If OpenAI fails or no key is set**, this endpoint replies 503 and everything else keeps working.
+- **Logs** record the tools used, tokens and duration, but not the question or answer.
+
+It is separate from the trip planner, which still uses the fake AI provider that the brief asks for.
 
 ### Logs
 
@@ -243,6 +256,7 @@ The limits: attempts that were never saved, such as sold-out bookings, appear on
 - **Search filters and sorting were added** as a new requirement. They cover the stretch goal "filter by category, price and duration", plus rating, dates and group size.
 - **Lists of destinations, providers and categories were added**, because creating a package needs their exact names. They are short, so they are not split into pages.
 - **Structured logs and basic metrics were added**, which is one of the stretch goals.
+- **A travel assistant was added** with LangChain and OpenAI, at the reviewer's request. The customer waits for the answer, because it usually takes a few seconds. Trip plans stay in the background, because they are retried.
 
 ## 5. Assumptions
 
