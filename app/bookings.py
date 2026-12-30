@@ -12,6 +12,7 @@ from app.auth import CustomerId
 from app.booking_service import BookingRequest, create_booking
 from app.db import engine
 from app.errors import ApiError, not_found
+from app.logs import add_to_request
 from app.schemas import MAX_INTEGER, ApiModel, ListReply, SafeText, fils_to_aed
 
 router = APIRouter(tags=["bookings"])
@@ -85,6 +86,8 @@ async def book(
 ) -> Booking:
     """Book seats and pay. Send a new Idempotency-Key for each new booking, and the
     same key when repeating a request, so that a repeat can never charge twice."""
+    # So that a refused booking, such as a sold out one, shows what was asked for.
+    add_to_request(departure_id=body.departure_id, travellers=body.travellers)
     if not idempotency_key:
         raise ApiError(400, "idempotency_key_missing", "Send an Idempotency-Key header.")
 
@@ -97,6 +100,7 @@ async def book(
             promo_code=body.promo_code.upper() if body.promo_code else None,
         )
     )
+    add_to_request(booking_id=booking_id)
     booking = await get_booking(booking_id, customer_id)
 
     if booking.status == "failed":

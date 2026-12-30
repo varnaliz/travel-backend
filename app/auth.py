@@ -1,6 +1,7 @@
 """Registration, login, and the check that protects every other endpoint."""
 
 import asyncio
+import logging
 import os
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
@@ -15,6 +16,7 @@ from sqlalchemy import text
 
 from app.db import engine
 from app.errors import ApiError
+from app.logs import add_to_request, log_event
 from app.schemas import ApiModel, SafeText
 
 JWT_SECRET = os.environ["JWT_SECRET"]
@@ -97,6 +99,7 @@ async def register(body: RegisterRequest) -> Customer:
         )
         if customer_id is None:
             raise ApiError(409, "email_already_registered", "This email already has an account.")
+    log_event("customer_registered", new_customer_id=customer_id)
     return Customer(id=customer_id, name=body.name, email=body.email)
 
 
@@ -113,8 +116,17 @@ async def login(body: LoginRequest) -> LoginResponse:
     password_hash = customer.password_hash if customer else UNKNOWN_CUSTOMER_HASH
     matches = await asyncio.to_thread(password_matches, password_hash, body.password)
     if customer is None or not matches:
+        # The email itself is not logged. People sometimes type a password into that box.
+        log_event(
+            "login_failed",
+            logging.WARNING,
+            reason="wrong_password" if customer else "unknown_email",
+            attempted_customer_id=customer.id if customer else None,
+        )
         raise ApiError(401, "invalid_credentials", "Wrong email or password.")
 
+    add_to_request(customer_id=customer.id)
+    log_event("login_succeeded")
     return LoginResponse(
         access_token=create_token(customer.id),
         expires_in=int(TOKEN_LIFETIME.total_seconds()),
@@ -134,9 +146,11 @@ async def get_customer_id(
             algorithms=[JWT_ALGORITHM],
             options={"require": ["sub", "exp"]},
         )
-        return int(claims["sub"])
+        customer_id = int(claims["sub"])
     except (jwt.InvalidTokenError, ValueError):
         raise ApiError(401, "unauthenticated", "The token is invalid or has expired.") from None
+    add_to_request(customer_id=customer_id)
+    return customer_id
 
 
 # Endpoints declare `customer_id: CustomerId` to require a login.

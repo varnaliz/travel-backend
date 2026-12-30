@@ -214,6 +214,16 @@ Every list reply has `count` (records in this reply) and `totalCount` (all match
 
 Replies show prices in AED (`pricePerPerson: 100.0`, `currency: "AED"`). Whole fils are used only inside the system.
 
+### Logs
+
+The API and worker write JSON lines to standard output, where Docker collects them.
+
+- **One line for each request** (`request_finished`), with method, path, status, duration, customer id and any error code. Successful health checks are skipped.
+- **One line for each business event**, such as `booking_created`, `payment_charge_finished`, `booking_confirmed`, `ai_attempt_finished` and `trip_plan_failed`.
+- **A request id** is on every line of a request and in the `X-Request-ID` reply header. The booking id or trip plan id links the API's lines to the worker's.
+- **Unexpected errors** are logged once with their full cause, while the customer sees only `internal_error`.
+- **Private data stays out:** no passwords, tokens or email addresses. The database library is set to hide query values in its error messages.
+
 ## 4. What changed while building
 
 - **`event_date` on packages and `getaway_rank` on destinations** were added after a closer look at the screens: the Coldplay card shows a date, and the getaway cards need an order.
@@ -223,6 +233,7 @@ Replies show prices in AED (`pricePerPerson: 100.0`, `currency: "AED"`). Whole f
 - **Registration was added** after the must-haves were finished. The unique email in `customers` prevents duplicate accounts, even if two requests arrive together.
 - **Creating packages was added** after the must-haves were finished. An admin panel is out of scope, so this is one endpoint and one `is_admin` column. The admin right is read from the database for each request and not stored in the token, so removing it works at once.
 - **Search filters and sorting were added** as a new requirement. They cover the stretch goal "filter by category, price and duration", plus rating, dates and group size.
+- **Structured logs were added**, which is half of the stretch goal "structured logs and basic metrics".
 
 ## 5. Assumptions
 

@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from app.db import engine
 from app.errors import ApiError
+from app.logs import log_event
 from app.schemas import ApiModel, fils_to_aed
 
 router = APIRouter(prefix="/test", tags=["test mode"])
@@ -75,6 +76,7 @@ async def change_settings(body: ChangeSettings) -> Settings:
             ),
             {"ends_at": ends_at},
         )
+    log_event("test_settings_changed", **providers, flash50_ends_at=ends_at)
     return Settings(**providers, flash50_ends_at=ends_at)
 
 

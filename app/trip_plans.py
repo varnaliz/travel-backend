@@ -11,6 +11,7 @@ from sqlalchemy import text
 from app.auth import CustomerId
 from app.db import engine
 from app.errors import not_found
+from app.logs import log_event
 from app.schemas import ApiModel, ListReply, SafeText, uae_today
 from app.trip_planner import Plan
 
@@ -80,7 +81,9 @@ async def request_trip_plan(body: CreateTripPlan, customer_id: CustomerId) -> Tr
                 "request": body.model_dump_json(by_alias=True),
             },
         )
-        return to_trip_plan(result.one())
+        trip_plan = to_trip_plan(result.one())
+    log_event("trip_plan_requested", trip_plan_id=trip_plan.id, days=trip_plan.days)
+    return trip_plan
 
 
 @router.get("/trip-plans")

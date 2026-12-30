@@ -9,5 +9,6 @@ engine = create_async_engine(
     pool_size=10,  # per API process; PostgreSQL allows 100 connections in total
     max_overflow=5,
     pool_pre_ping=True,  # replace connections that died, e.g. after a database restart
+    hide_parameters=True,  # keep customers' data out of error messages and logs
     connect_args={"timeout": 3},  # seconds to wait for a new connection
 )

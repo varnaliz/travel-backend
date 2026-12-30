@@ -4,12 +4,14 @@ Run with: python -m app.worker
 """
 
 import asyncio
+import json
 import logging
+import logging.config
+from pathlib import Path
 
 from app.booking_service import settle_unfinished_bookings
+from app.logs import log_event
 from app.trip_planner import start_due_plans
-
-logger = logging.getLogger(__name__)
 
 BOOKING_CHECK_SECONDS = 5
 TRIP_PLAN_CHECK_SECONDS = 0.5
@@ -20,8 +22,8 @@ async def repeat(job, seconds: float) -> None:
     while True:
         try:
             await job()
-        except Exception:
-            logger.exception("%s failed", job.__name__)
+        except Exception as error:
+            log_event("worker_job_failed", logging.ERROR, error=error, job=job.__name__)
         await asyncio.sleep(seconds)
 
 
@@ -33,6 +35,6 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.config.dictConfig(json.loads(Path("logging.json").read_text()))
+    log_event("worker_started")
     asyncio.run(main())

@@ -6,6 +6,7 @@ from sqlalchemy import text
 from app.auth import CustomerId
 from app.db import engine
 from app.errors import not_found
+from app.logs import log_event
 from app.packages import SELECT_CARDS, to_card
 from app.schemas import ListReply, PackageCard, PackageId
 
@@ -54,6 +55,7 @@ async def add_favourite(package_id: PackageId, customer_id: CustomerId) -> None:
             ),
             {"customer_id": customer_id, "package_id": package_id},
         )
+    log_event("favourite_added", package_id=package_id)
 
 
 @router.delete("/favourites/{package_id}", status_code=204)
@@ -68,3 +70,4 @@ async def remove_favourite(package_id: PackageId, customer_id: CustomerId) -> No
             ),
             {"customer_id": customer_id, "package_id": package_id},
         )
+    log_event("favourite_removed", package_id=package_id)

@@ -1,5 +1,13 @@
+# Keep at most 30 MB of logs for each service.
+x-logging: &log-limit
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
 services:
   db:
+    logging: *log-limit
     image: postgres:17
     environment:
       POSTGRES_USER: travel
@@ -29,6 +37,7 @@ services:
         condition: service_healthy
 
   api:
+    logging: *log-limit
     build:
       context: .
       target: app
@@ -58,6 +67,7 @@ services:
 
   # Writes trip plans, and settles bookings whose payment result was not known in time.
   worker:
+    logging: *log-limit
     build:
       context: .
       target: app
@@ -73,6 +83,7 @@ services:
 
   # Stands in for the outside payment and AI companies.
   fakes:
+    logging: *log-limit
     build:
       context: .
       target: app

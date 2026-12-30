@@ -7,6 +7,7 @@ seconds. Three calls of 7 seconds plus the pauses between them take about 23.
 import asyncio
 import json
 import logging
+import time
 from typing import Annotated
 from uuid import UUID
 
@@ -16,9 +17,8 @@ from sqlalchemy import text
 from app import ai
 from app.ai import AiError
 from app.db import engine
+from app.logs import log_event
 from app.schemas import ApiModel, SafeText
-
-logger = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 3
 PAUSE_SECONDS = {1: 0.5, 2: 1.0}  # after the first and second failed attempt
@@ -74,17 +74,21 @@ async def start_due_plans() -> None:
 async def fail_overdue_plans() -> None:
     """Also cleans up plans that were waiting while the system was down."""
     async with engine.begin() as connection:
-        await connection.execute(
+        result = await connection.execute(
             text(
                 """
                 UPDATE trip_plans
                 SET status = 'failed', failure_reason = 'timed_out', updated_at = now()
                 WHERE status = 'pending'
                   AND created_at < now() - make_interval(secs => :deadline)
+                RETURNING id
                 """
             ),
             {"deadline": DEADLINE_SECONDS},
         )
+        overdue = result.scalars().all()
+    for plan_id in overdue:
+        log_event("trip_plan_failed", logging.WARNING, trip_plan_id=plan_id, reason="timed_out")
 
 
 async def claim_plans(limit: int):
@@ -120,20 +124,35 @@ async def claim_plans(limit: int):
 
 async def attempt(plan_id: UUID, trip: dict, number: int) -> None:
     """Ask the AI once, and save what came of it."""
+    started = time.perf_counter()
+
+    def log_attempt(level: int, result: str, **fields) -> None:
+        log_event(
+            "ai_attempt_finished",
+            level,
+            trip_plan_id=plan_id,
+            attempt=number,
+            result=result,
+            duration_ms=round((time.perf_counter() - started) * 1000, 1),
+            **fields,
+        )
+
     try:
         content = await ai.write_trip_plan(plan_id, trip)
         plan = read_plan(content, trip["days"])
+        log_attempt(logging.INFO, "valid_plan")
         await save_ready(plan_id, number, plan)
-        logger.info("Trip plan %s is ready after %s attempt(s)", plan_id, number)
     except AiError as error:
-        logger.warning("Trip plan %s, attempt %s: %s", plan_id, number, error)
+        log_attempt(logging.WARNING, error.reason, problem=str(error))
         if number < MAX_ATTEMPTS:
             await try_again_later(plan_id, number)
         else:
             await save_failed(plan_id, number, error.reason)
-    except Exception:
+    except Exception as error:
         # For example, the database is down. The lease runs out and the plan is retried.
-        logger.exception("Trip plan %s, attempt %s stopped unexpectedly", plan_id, number)
+        log_event(
+            "ai_attempt_crashed", logging.ERROR, error=error, trip_plan_id=plan_id, attempt=number
+        )
 
 
 # The three updates below check `attempts`, so that a late result from an old attempt
@@ -142,7 +161,7 @@ async def attempt(plan_id: UUID, trip: dict, number: int) -> None:
 
 async def save_ready(plan_id: UUID, number: int, plan: Plan) -> None:
     async with engine.begin() as connection:
-        await connection.execute(
+        result = await connection.execute(
             text(
                 """
                 UPDATE trip_plans
@@ -152,6 +171,8 @@ async def save_ready(plan_id: UUID, number: int, plan: Plan) -> None:
             ),
             {"id": plan_id, "number": number, "plan": plan.model_dump_json()},
         )
+    if result.rowcount:
+        log_event("trip_plan_ready", trip_plan_id=plan_id, attempts=number)
 
 
 async def try_again_later(plan_id: UUID, number: int) -> None:
@@ -171,7 +192,7 @@ async def try_again_later(plan_id: UUID, number: int) -> None:
 
 async def save_failed(plan_id: UUID, number: int, reason: str) -> None:
     async with engine.begin() as connection:
-        await connection.execute(
+        result = await connection.execute(
             text(
                 """
                 UPDATE trip_plans
@@ -181,3 +202,5 @@ async def save_failed(plan_id: UUID, number: int, reason: str) -> None:
             ),
             {"id": plan_id, "number": number, "reason": reason},
         )
+    if result.rowcount:
+        log_event("trip_plan_failed", logging.WARNING, trip_plan_id=plan_id, reason=reason)

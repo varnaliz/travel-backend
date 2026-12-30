@@ -12,6 +12,7 @@ from sqlalchemy import text
 from app.auth import AdminId
 from app.db import engine
 from app.errors import ApiError
+from app.logs import log_event
 from app.packages import PackageContents, PackageDetail, get_package
 from app.schemas import ApiModel, SafeText, uae_today
 
@@ -122,4 +123,5 @@ async def create_package(body: CreatePackage, admin_id: AdminId) -> PackageDetai
                 for item in body.departures
             ],
         )
+    log_event("package_created", package_id=package_id, departures=len(body.departures))
     return await get_package(package_id, admin_id)

@@ -18,9 +18,9 @@ from sqlalchemy import text
 from app import payments
 from app.db import engine
 from app.errors import ApiError, not_found
+from app.logs import log_event
 from app.payments import PaymentResult
-
-logger = logging.getLogger(__name__)
+from app.schemas import fils_to_aed
 
 # The worker leaves newer bookings alone, because their request is still running.
 CHECK_AFTER_SECONDS = 10
@@ -45,7 +45,17 @@ class BookingRequest:
 async def create_booking(request: BookingRequest) -> tuple[UUID, bool]:
     """Return the booking's id, and whether this request created it."""
     booking_id, total_fils, created = await reserve(request)
-    if created:
+    if not created:
+        log_event("booking_repeated", booking_id=booking_id)
+    else:
+        log_event(
+            "booking_created",
+            booking_id=booking_id,
+            departure_id=request.departure_id,
+            travellers=request.travellers,
+            total_aed=fils_to_aed(total_fils),
+            promo_code=request.promo_code,
+        )
         result = await payments.charge(booking_id, total_fils)
         if result is PaymentResult.UNKNOWN:
             result = await payments.find_charge(booking_id)
@@ -209,7 +219,7 @@ async def settle(booking_id: UUID, result: PaymentResult) -> None:
 
 async def confirm(booking_id: UUID) -> None:
     async with engine.begin() as connection:
-        await connection.execute(
+        result = await connection.execute(
             text(
                 """
                 UPDATE bookings SET status = 'confirmed', updated_at = now()
@@ -218,6 +228,8 @@ async def confirm(booking_id: UUID) -> None:
             ),
             {"id": booking_id},
         )
+    if result.rowcount:
+        log_event("booking_confirmed", booking_id=booking_id)
 
 
 async def fail(booking_id: UUID, reason: str) -> None:
@@ -249,6 +261,13 @@ async def fail(booking_id: UUID, reason: str) -> None:
             ),
             {"id": booking.departure_id, "travellers": booking.travellers},
         )
+    log_event(
+        "booking_failed",
+        logging.WARNING,
+        booking_id=booking_id,
+        reason=reason,
+        seats_returned=booking.travellers,
+    )
 
 
 async def settle_unfinished_bookings() -> None:
@@ -271,7 +290,6 @@ async def settle_unfinished_bookings() -> None:
 
     for booking in unfinished:
         payment = await payments.find_charge(booking.id)
-        logger.info("Unfinished booking %s: payment is %s", booking.id, payment.value)
         if payment is PaymentResult.NOT_FOUND and booking.give_up:
             await fail(booking.id, "payment_not_completed")
         else:

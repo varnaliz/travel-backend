@@ -78,6 +78,22 @@ This takes about a minute and a half. It makes real bookings on departures 1 to 
 FLASH50 expired and the AI set to `slow`. Run it on a freshly seeded system, and seed again
 afterwards.
 
+## Logs
+
+The API and the worker write one JSON object per line.
+
+```
+docker compose logs -f api worker                      # watch live
+docker compose logs api worker | grep <id>             # Linux and macOS
+docker compose logs api worker | Select-String <id>    # Windows PowerShell
+```
+
+- Every reply has an `X-Request-ID` header. Search for it to see everything one request did.
+- Search for a booking id or trip plan id to follow it from the API to the worker.
+- `level` is `error` for a fault in our system, and `warning` for a failed payment, AI call or login.
+
+Passwords, tokens and email addresses are never logged.
+
 ## Test mode
 
 `TEST_MODE` is `true` by default in `docker-compose.yml`, because the reviewers' checks need it.
@@ -101,7 +117,7 @@ Send any of these to `POST /test/settings`. They stay in place until changed, ev
    limiting on login and trip plans.
 4. **Production secrets.** The passwords and token secret in `docker-compose.yml` are for local use
    only, and should come from a secret store.
-5. **Structured logs and metrics** for bookings and AI calls, with an alert when bookings stay
-   pending for too long.
+5. **Metrics and alerts** built on the logs, such as an alert when bookings stay pending for too
+   long, and a central place to keep and search logs.
 6. **Cancelling a booking,** once the rules for refunds and returned seats are agreed.
 7. **Arabic content and search.**
