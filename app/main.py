@@ -8,6 +8,8 @@ from app import (
     favourites,
     health,
     home,
+    lookups,
+    metrics,
     package_admin,
     packages,
     test_mode,
@@ -21,7 +23,18 @@ def create_app(test_mode_on: bool) -> FastAPI:
     application = FastAPI(title="Travel backend")
     application.add_middleware(RequestLogMiddleware)
     register_error_handlers(application)
-    for module in (auth, home, packages, package_admin, favourites, bookings, trip_plans, health):
+    for module in (
+        auth,
+        home,
+        packages,
+        package_admin,
+        lookups,
+        favourites,
+        bookings,
+        trip_plans,
+        metrics,
+        health,
+    ):
         application.include_router(module.router)
     if test_mode_on:
         application.include_router(test_mode.router)

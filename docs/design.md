@@ -167,6 +167,7 @@ All endpoints need `Authorization: Bearer <token>` except `/auth/register`, `/au
 | `GET /home` | | 200 | |
 | `GET /packages` | All optional: `destination`, `category`, `minPrice`, `maxPrice`, `minDays`, `maxDays`, `minNights`, `maxNights`, `minRating`, `startFrom`, `startTo`, `travellers`, `sort`, `limit` (default 20, max 50), `cursor` | 200 with `items`, `nextCursor` | 422 |
 | `GET /packages/{id}` | | 200 with departures and seats left | 404 |
+| `GET /destinations`, `GET /providers`, `GET /categories` | | 200 with every value | |
 | `POST /packages` (admins only) | `title`, `city`, `country`, `provider`, `categories`, `overview`, `pricePerPerson`, `days`, `nights`, `images`, `includes?`, `terms`, `departures` | 201 with the package | 403, 422 |
 | `GET /favourites` | | 200 | |
 | `PUT /favourites/{packageId}` | | 204, also if already saved | 404 |
@@ -177,6 +178,7 @@ All endpoints need `Authorization: Bearer <token>` except `/auth/register`, `/au
 | `POST /trip-plans` | `destinations`, `startDate`, `days` (1 to 30), `accommodation?`, `notes?` | 202 with id | |
 | `GET /trip-plans` | `limit`, `cursor` | 200 | |
 | `GET /trip-plans/{id}` | | 200 with status and plan | 404 |
+| `GET /metrics` (admins only) | `hours?` | 200 with totals | 403 |
 | `GET /health` | | 200 | 503 |
 | `POST /test/settings` | any of `payment`, `ai`, `flash50EndsAt` | 200 | 404 unless `TEST_MODE=true` |
 | `GET /test/calls` | | 200 with charges and AI calls | 404 unless `TEST_MODE=true` |
@@ -224,6 +226,12 @@ The API and worker write JSON lines to standard output, where Docker collects th
 - **Unexpected errors** are logged once with their full cause, while the customer sees only `internal_error`.
 - **Private data stays out:** no passwords, tokens or email addresses. The database library is set to hide query values in its error messages.
 
+### Metrics
+
+`GET /metrics` counts bookings by status, failure reason and value, and trip plans by status, failure reason, number of AI calls and average time to ready. The numbers come from SQL on our own tables, so they are exact, survive restarts and need no extra tools.
+
+The limits: attempts that were never saved, such as sold-out bookings, appear only in the logs, and counting would become slow with millions of rows. For live charts and alerts, Prometheus counters would be the next step.
+
 ## 4. What changed while building
 
 - **`event_date` on packages and `getaway_rank` on destinations** were added after a closer look at the screens: the Coldplay card shows a date, and the getaway cards need an order.
@@ -233,7 +241,8 @@ The API and worker write JSON lines to standard output, where Docker collects th
 - **Registration was added** after the must-haves were finished. The unique email in `customers` prevents duplicate accounts, even if two requests arrive together.
 - **Creating packages was added** after the must-haves were finished. An admin panel is out of scope, so this is one endpoint and one `is_admin` column. The admin right is read from the database for each request and not stored in the token, so removing it works at once.
 - **Search filters and sorting were added** as a new requirement. They cover the stretch goal "filter by category, price and duration", plus rating, dates and group size.
-- **Structured logs were added**, which is half of the stretch goal "structured logs and basic metrics".
+- **Lists of destinations, providers and categories were added**, because creating a package needs their exact names. They are short, so they are not split into pages.
+- **Structured logs and basic metrics were added**, which is one of the stretch goals.
 
 ## 5. Assumptions
 

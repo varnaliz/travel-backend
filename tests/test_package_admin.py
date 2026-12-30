@@ -24,13 +24,6 @@ PACKAGE = {
 }
 
 
-@pytest.fixture(scope="module")
-async def admin(client):
-    body = {"email": "admin@example.com", "password": "password123"}
-    token = (await client.post("/auth/login", json=body)).json()["accessToken"]
-    return {"Authorization": f"Bearer {token}"}
-
-
 async def test_customers_can_find_and_book_a_new_package(client, admin, user1):
     response = await client.post("/packages", json=PACKAGE, headers=admin)
     assert response.status_code == 201, response.text

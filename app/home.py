@@ -10,6 +10,7 @@ from sqlalchemy import text
 from app.auth import CustomerId
 from app.db import engine
 from app.errors import ApiError
+from app.lookups import Category
 from app.packages import SELECT_CARDS, to_card
 from app.schemas import ApiModel, PackageCard
 
@@ -23,11 +24,6 @@ class FlashSale(ApiModel):
     code: str
     percent_off: int
     ends_at: datetime
-
-
-class Category(ApiModel):
-    slug: str
-    name: str
 
 
 class Getaway(ApiModel):

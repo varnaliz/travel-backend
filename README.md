@@ -35,7 +35,8 @@ Send `POST /auth/login`, then pass the token as `Authorization: Bearer <accessTo
 To create another customer, send `name`, `email` and `password` to `POST /auth/register`, then log in.
 
 The admin is `admin@example.com`, also with the password `password123` (for local use only).
-Only an admin can create packages, with `POST /packages`.
+Only an admin can create packages, with `POST /packages`. The names to choose from are in
+`GET /destinations`, `GET /providers` and `GET /categories`.
 
 ## Search and filter packages
 
@@ -94,6 +95,11 @@ docker compose logs api worker | Select-String <id>    # Windows PowerShell
 
 Passwords, tokens and email addresses are never logged.
 
+## Metrics
+
+`GET /metrics` gives an admin the totals for bookings and AI trip plans. Add `?hours=24` for the
+last 24 hours.
+
 ## Test mode
 
 `TEST_MODE` is `true` by default in `docker-compose.yml`, because the reviewers' checks need it.
@@ -117,7 +123,7 @@ Send any of these to `POST /test/settings`. They stay in place until changed, ev
    limiting on login and trip plans.
 4. **Production secrets.** The passwords and token secret in `docker-compose.yml` are for local use
    only, and should come from a secret store.
-5. **Metrics and alerts** built on the logs, such as an alert when bookings stay pending for too
-   long, and a central place to keep and search logs.
+5. **Live charts and alerts** with Prometheus and Grafana, such as an alert when bookings stay
+   pending for too long, and a central place to keep and search logs.
 6. **Cancelling a booking,** once the rules for refunds and returned seats are agreed.
 7. **Arabic content and search.**

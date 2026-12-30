@@ -114,3 +114,10 @@ async def new_departure():
             )
 
     return create
+
+
+@pytest.fixture(scope="session")
+async def admin(client):
+    body = {"email": "admin@example.com", "password": "password123"}
+    token = (await client.post("/auth/login", json=body)).json()["accessToken"]
+    return {"Authorization": f"Bearer {token}"}
