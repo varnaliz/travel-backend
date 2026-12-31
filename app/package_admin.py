@@ -80,7 +80,7 @@ async def create_package(body: CreatePackage, admin_id: AdminId) -> PackageDetai
         category_ids = result.scalars().all()
         if len(category_ids) != len(slugs):
             raise ApiError(422, "unknown_category", "One of the categories does not exist.")
-
+       
         package_id = await connection.scalar(
             text(
                 """
